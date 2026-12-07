@@ -18,10 +18,14 @@
     const STORAGE_KEY = 'uca-ent-customizer-config';
     const DEFAULT_CONFIG = {
         wallpaper: { enabled: false, url: null },
-        shortcuts: [],
+        shortcuts: [], // { id, label, url, icon, xPct, yPct }
         images: { logo: null, avatar: null }
     };
 
+    /**
+     * Lit la configuration sauvegardée et la complète avec les valeurs par défaut.
+     * @returns {typeof DEFAULT_CONFIG}
+     */
     function loadConfig() {
         try {
             const saved = JSON.parse(GM_getValue(STORAGE_KEY, 'null')) || {};
@@ -36,6 +40,7 @@
         }
     }
 
+    /** Sauvegarde la configuration courante. */
     function saveConfig() {
         GM_setValue(STORAGE_KEY, JSON.stringify(config));
     }
@@ -144,8 +149,16 @@
         @media (prefers-reduced-motion: reduce) { .uca-shortcut { transition: none; } }
     `);
 
+    /** Vrai si la chaîne est une image utilisable (http(s) ou data:image). */
     const isImageUrl = (s) => /^(https?:\/\/|data:image\/)/i.test(s || '');
 
+    /**
+     * Convertit un fichier image en data URL, réduite à maxSide pixels de côté
+     * pour garder le stockage Tampermonkey léger. Les GIF et SVG sont gardés tels quels.
+     * @param {File} file
+     * @param {number} maxSide
+     * @returns {Promise<string>}
+     */
     async function fileToDataUrl(file, maxSide) {
         if (!/^image\/(gif|svg)/.test(file.type)) {
             try {
@@ -168,6 +181,7 @@
 
     let wallpaperEl = null;
 
+    /** Affiche ou masque le fond d'écran selon la config. */
     function applyWallpaper() {
         if (!wallpaperEl) {
             wallpaperEl = document.createElement('div');
@@ -182,6 +196,7 @@
     let shortcutsLayer = null;
     let editMode = false;
 
+    /** Supprime un raccourci et rafraîchit l'affichage. */
     function deleteShortcut(id) {
         config.shortcuts = config.shortcuts.filter(s => s.id !== id);
         saveConfig();
@@ -189,6 +204,7 @@
         renderShortcutList();
     }
 
+    /** Redessine tous les raccourcis sur la page. */
     function renderShortcuts() {
         if (!shortcutsLayer) {
             shortcutsLayer = document.createElement('div');
@@ -198,6 +214,11 @@
         shortcutsLayer.replaceChildren(...config.shortcuts.map(buildShortcut));
     }
 
+    /**
+     * Crée l'élément d'un raccourci (icône, nom, bouton de suppression, glisser-déposer).
+     * @param {{id:string,label:string,url:string,icon:string,xPct:number,yPct:number}} shortcut
+     * @returns {HTMLAnchorElement}
+     */
     function buildShortcut(shortcut) {
         const a = document.createElement('a');
         a.className = 'uca-shortcut';
@@ -236,6 +257,10 @@
         return a;
     }
 
+    /**
+     * Rend un raccourci déplaçable en mode édition. La position est stockée
+     * en pourcentage de la fenêtre pour suivre les redimensionnements.
+     */
     function attachDrag(el, shortcut) {
         let dragging = false;
         let frame = 0;
@@ -284,6 +309,7 @@
 
     let fabEl = null;
 
+    /** Active ou quitte le mode édition des raccourcis. */
     function setEditMode(on) {
         editMode = on;
         document.body.classList.toggle('uca-edit-mode', on);
@@ -293,6 +319,10 @@
         fabEl.classList.toggle('uca-fab-exit', on);
     }
 
+    /**
+     * Remplace (ou restaure) le logo UCA et la photo de profil.
+     * L'image d'origine est gardée dans data-uca-orig pour pouvoir la remettre.
+     */
     function applyImageReplacements() {
         const targets = [
             ['img[src*="logo_uca_mini_light"], img[data-uca-orig*="logo_uca_mini_light"]', config.images.logo],
@@ -311,6 +341,8 @@
         }
     }
 
+    // Le logo et l'avatar arrivent après le chargement (menu Vue) : on réapplique
+    // au plus une fois par image affichée, et seulement si un remplacement est réglé.
     let imagesQueued = false;
     new MutationObserver(() => {
         if (imagesQueued || !(config.images.logo || config.images.avatar)) return;
@@ -318,6 +350,14 @@
         requestAnimationFrame(() => { imagesQueued = false; applyImageReplacements(); });
     }).observe(document.documentElement, { childList: true, subtree: true });
 
+    /**
+     * Relie un trio champ URL / fichier / aperçu. Le fichier choisi est réduit
+     * à maxSide pixels avant d'être gardé.
+     * @param {HTMLElement} root
+     * @param {string} name préfixe des ids : uca-<name>-url, -file, -preview
+     * @param {number} maxSide
+     * @returns {{value: () => string|null, set: (v: string|null) => void}}
+     */
     function bindImagePicker(root, name, maxSide) {
         const urlInput = root.querySelector(`#uca-${name}-url`);
         const fileInput = root.querySelector(`#uca-${name}-file`);
@@ -354,6 +394,7 @@
         };
     }
 
+    /** Construit le panneau de réglages et branche tous ses boutons. */
     function buildPanel() {
         const overlay = document.createElement('div');
         overlay.id = 'uca-customizer-overlay';
@@ -495,6 +536,7 @@
         return overlay;
     }
 
+    /** Affiche la liste des raccourcis dans l'onglet Raccourcis. */
     function renderShortcutList() {
         const list = document.getElementById('uca-shortcut-list');
         if (!list) return;
@@ -519,6 +561,7 @@
         }));
     }
 
+    /** Crée le bouton flottant : ouvre le panneau, ou quitte le mode édition. */
     function buildFab(overlay) {
         fabEl = document.createElement('button');
         fabEl.id = 'uca-customizer-fab';
@@ -527,6 +570,7 @@
         setEditMode(false);
     }
 
+    /** Crée le bandeau affiché en haut pendant le mode édition. */
     function buildEditBanner() {
         const banner = document.createElement('div');
         banner.id = 'uca-edit-banner';
@@ -535,6 +579,7 @@
         document.body.appendChild(banner);
     }
 
+    /** Raccourcis clavier : Alt+P ouvre/ferme le panneau, Échap ferme ou quitte le mode édition. */
     function bindKeys(overlay) {
         document.addEventListener('keydown', (e) => {
             if (e.altKey && e.key.toLowerCase() === 'p') {
@@ -547,6 +592,7 @@
         });
     }
 
+    /** Point d'entrée : applique la config et construit l'interface. */
     function init() {
         applyWallpaper();
         renderShortcuts();
