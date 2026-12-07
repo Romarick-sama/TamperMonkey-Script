@@ -65,6 +65,7 @@
     const on = !isEnabled();
     try { localStorage.setItem(STORAGE_KEY, on ? '1' : '0'); } catch (e) { /* stockage bloqué : le choix vaut pour cette page */ }
     apply(on);
+    window.dispatchEvent(new Event('resize')); // pousse Docs à redessiner les images avec le bon filtre
   }
 
   /** Ajoute le bouton de bascule en bas à gauche. */
@@ -78,9 +79,31 @@
     apply(isEnabled());
   }
 
+  /**
+   * Docs dessine le document (images comprises) dans des <canvas> : le CSS ne peut pas
+   * y viser une image. On pré-inverse donc chaque image au moment où Docs la dessine,
+   * pour que l'inversion de la page la remette dans ses vraies couleurs.
+   * Seules les vraies images (img, ImageBitmap) sont touchées, pas le texte ni les copies de canvas.
+   */
+  function keepCanvasImagesInColor() {
+    const proto = CanvasRenderingContext2D.prototype;
+    const drawImage = proto.drawImage;
+    proto.drawImage = function (source, ...rest) {
+      const isPicture = source instanceof HTMLImageElement
+        || (typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap);
+      if (!isPicture || !document.documentElement.classList.contains(ON_CLASS)) {
+        return drawImage.call(this, source, ...rest);
+      }
+      const previous = this.filter;
+      this.filter = (previous && previous !== 'none' ? previous + ' ' : '') + UNDO;
+      try { return drawImage.call(this, source, ...rest); } finally { this.filter = previous; }
+    };
+  }
+
   const style = document.createElement('style');
   style.textContent = CSS;
   (document.head || document.documentElement).appendChild(style);
+  keepCanvasImagesInColor();
   apply(isEnabled());
 
   window.addEventListener('keydown', (e) => {
